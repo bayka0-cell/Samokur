@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Samovar HA — Wein Practic 37L</title>
+  <style>
+    :root {
+      --bg: #14110f;
+      --panel: #1f1916;
+      --panel-2: #29211d;
+      --border: #3d3028;
+      --copper: #d97736;
+      --copper-light: #f09a5e;
+      --text: #f3ece7;
+      --muted: #a6988e;
+      --ok: #2ea043;
+      --warn: #d29922;
+      --danger: #da3633;
+      --info: #388bfd;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 14px; }
+    .container { max-width: 1280px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px 18px; margin-bottom: 14px; gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand h1 { font-size: 1.25rem; color: var(--copper-light); }
+    .badge {
+      padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: 600;
+      background: var(--panel-2); border: 1px solid var(--border);
+    }
+    .badge.online { color: #56d364; border-color: var(--ok); }
+    .badge.offline { color: #ff7b72; border-color: var(--danger); }
+    .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .tab-btn {
+      background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+      padding: 9px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; transition: 0.2s;
+    }
+    .tab-btn.active { background: var(--copper); color: #fff; border-color: var(--copper-light); }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    .status-banner {
+      background: var(--panel-2); border-left: 5px solid var(--copper);
+      padding: 12px 16px; border-radius: 8px; margin-bottom: 14px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    }
+    .status-banner.alarm { border-left-color: var(--danger); background: rgba(218, 54, 51, 0.15); }
+    .status-banner.pause { border-left-color: var(--warn); background: rgba(210, 153, 34, 0.15); }
+
+    .grid-main { display: grid; grid-template-columns: 360px 1fr; gap: 14px; }
+    @media (max-width: 900px) { .grid-main { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    }
+    .card h2 {
+      font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--copper-light); margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 6px;
+    }
+
+    /* SVG Column Mimic */
+    .scheme-box { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    svg.column-svg { width: 100%; max-width: 320px; height: auto; }
+    .svg-label { fill: var(--muted); font-size: 11px; }
+    .svg-val { fill: #fff; font-size: 13px; font-weight: 700; }
+
+    /* Sensor Tiles */
+    .sensors-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .sensor-tile {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+    }
+    .sensor-tile .lbl { font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    .sensor-tile .val { font-size: 1.45rem; font-weight: 700; color: var(--text); }
+    .sensor-tile .sub { font-size: 0.78rem; color: var(--copper-light); margin-top: 2px; }
+
+    /* Stage Buttons */
+    .stages-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; margin-bottom: 14px; }
+    .stage-btn {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      padding: 10px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.85rem; text-align: center;
+    }
+    .stage-btn:hover { border-color: var(--copper); }
+    .stage-btn.active { background: var(--copper); border-color: var(--copper-light); color: #fff; }
+    .stage-btn.stop { border-color: var(--danger); color: #ff7b72; }
+    .stage-btn.stop.active { background: var(--danger); color: #fff; }
+
+    /* Controls & Inputs */
+    .ctrl-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 0; border-bottom: 1px solid var(--border); gap: 10px;
+    }
+    .ctrl-row:last-child { border-bottom: none; }
+    .ctrl-inputs { display: flex; align-items: center; gap: 6px; }
+    input[type="number"], input[type="text"], input[type="password"] {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      padding: 6px 10px; border-radius: 6px; width: 100px; font-size: 0.95rem;
+    }
+    input.wide { width: 100%; }
+    .btn {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 6px; cursor: pointer; font-weight: 600;
+    }
+    .btn:hover { border-color: var(--copper); }
+    .btn.primary { background: var(--copper); border-color: var(--copper-light); color: #fff; }
+    .btn.danger { background: var(--danger); border-color: #ff7b72; color: #fff; }
+    .btn.on { background: var(--ok); border-color: #56d364; color: #fff; }
+
+    canvas#chartCanvas { width: 100%; height: 340px; background: var(--panel-2); border-radius: 8px; }
+    .calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .log-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; height: 220px; overflow-y: auto; font-family: monospace; font-size: 0.82rem; color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="brand">
+      <h1>⚗️ SAMOVAR // Wein Practic 37L</h1>
+      <span id="connBadge" class="badge offline">HA: Не подключено</span>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <button class="btn danger" onclick="callService('button', 'press', 'button.wein_practic_kнопка_avariya_gpio36'); setStage('7. СТОП')">🛑 АВАРИЙНЫЙ СТОП</button>
+    </div>
+  </header>
+
+  <div id="statusBanner" class="status-banner">
+    <div>
+      <div style="font-size:0.75rem; color:var(--muted);">ТЕКУЩИЙ СТАТУС ПРОЦЕССА</div>
+      <div id="statusText" style="font-size:1.15rem; font-weight:700;">Ожидание подключения к Home Assistant...</div>
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:0.75rem; color:var(--muted);">ДАВЛЕНИЕ / ПРОГНОЗ</div>
+      <div id="headerMeta" style="font-size:0.95rem; font-weight:600;">--- мм рт.ст. | --- мин</div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('main', this)">Основная</button>
+    <button class="tab-btn" onclick="switchTab('charts', this)">Графики</button>
+    <button class="tab-btn" onclick="switchTab('settings', this)">Уставки и Реле</button>
+    <button class="tab-btn" onclick="switchTab('calc', this)">Калькулятор</button>
+    <button class="tab-btn" onclick="switchTab('conn', this)">Подключение HA</button>
+  </div>
+
+  <!-- ВКЛАДКА 1: ОСНОВНАЯ -->
+  <div id="tab-main" class="tab-content active">
+    <div class="grid-main">
+      <!-- Левая колонка: Схема колонны -->
+      <div class="card scheme-box">
+        <h2>Мнемосхема колонны</h2>
+        <svg class="column-svg" viewBox="0 0 300 440">
+          <!-- Дефлегматор / ТСА -->
+          <rect x="115" y="15" width="70" height="35" rx="6" fill="#29211d" stroke="#d97736" stroke-width="2"/>
+          <text x="150" y="30" text-anchor="middle" class="svg-label">ТСА (T5)</text>
+          <text id="svgTsa" x="150" y="44" text-anchor="middle" class="svg-val">--.- °C</text>
+
+          <!-- Узел отбора / Пар -->
+          <rect x="125" y="55" width="50" height="45" fill="#29211d" stroke="#a6988e" stroke-width="2"/>
+          <text x="150" y="74" text-anchor="middle" class="svg-label">Пар (T6)</text>
+          <text id="svgSteam" x="150" y="90" text-anchor="middle" class="svg-val">--.-- °C</text>
+
+          <!-- Отвод отбора на насос A4988 -->
+          <line x1="175" y1="80" x2="235" y2="80" stroke="#388bfd" stroke-width="3"/>
+          <rect x="205" y="95" width="88" height="55" rx="6" fill="#1f1916" stroke="#388bfd" stroke-width="1.5"/>
+          <text x="249" y="112" text-anchor="middle" class="svg-label">Отбор (A4988)</text>
+          <text id="svgFlow" x="249" y="128" text-anchor="middle" class="svg-val">0 мл/ч</text>
+          <text id="svgVol" x="249" y="143" text-anchor="middle" class="svg-label">0 мл</text>
+
+          <!-- Царга -->
+          <rect x="125" y="105" width="50" height="155" fill="#29211d" stroke="#d97736" stroke-width="2"/>
+          <text x="150" y="175" text-anchor="middle" class="svg-label">Царга (T4)</text>
+          <text id="svgTsarga" x="150" y="193" text-anchor="middle" class="svg-val">--.-- °C</text>
+
+          <!-- Вода охлаждения -->
+          <rect x="10" y="120" width="95" height="55" rx="6" fill="#1f1916" stroke="#2ea043" stroke-width="1.5"/>
+          <text x="57" y="137" text-anchor="middle" class="svg-label">Вода (T3)</text>
+          <text id="svgWater" x="57" y="153" text-anchor="middle" class="svg-val">--.- °C</text>
+          <text id="svgWaterFlow" x="57" y="168" text-anchor="middle" class="svg-label">0.00 л/м</text>
+
+          <!-- Перегонный куб 37л -->
+          <rect x="65" y="265" width="170" height="130" rx="16" fill="#29211d" stroke="#d97736" stroke-width="3"/>
+          <text x="150" y="305" text-anchor="middle" class="svg-label">Перегонный куб 37л (T1)</text>
+          <text id="svgKub" x="150" y="330" text-anchor="middle" class="svg-val" style="font-size:18px;">--.- °C</text>
+          <text id="svgAbv" x="150" y="352" text-anchor="middle" class="svg-val" style="fill:#f09a5e;">Куб: --.-% | Струя: --.-%</text>
+
+          <!-- ТЭНы / РМВ-К -->
+          <rect x="85" y="402" width="130" height="28" rx="6" fill="#1f1916" stroke="#da3633" stroke-width="1.5"/>
+          <text id="svgPower" x="150" y="420" text-anchor="middle" class="svg-val" style="font-size:12px;">РМВ-К: --- В</text>
+        </svg>
+      </div>
+
+      <!-- Правая колонка: Показания и управление этапами -->
+      <div>
+        <div class="sensors-grid">
+          <div class="sensor-tile">
+            <div class="lbl">T1: Куб / Крепость</div>
+            <div id="tileKub" class="val">--.- °C</div>
+            <div id="tileKubAbv" class="sub">В кубе: --.- %</div>
+          </div>
+          <div class="sensor-tile">
+            <div class="lbl">T4: Царга (760 мм)</div>
+            <div id="tileTsarga" class="val">--.-- °C</div>
+            <div id="tileSteam" class="sub">T7 Пар: --.-- °C</div>
+          </div>
+          <div class="sensor-tile">
+            <div class="lbl">Отбор (Насос A4988)</div>
+            <div id="tileCollected" class="val">0 мл</div>
+            <div id="tileSteamAbv" class="sub">В струе: --.- %</div>
+          </div>
+          <div class="sensor-tile">
+            <div class="lbl">Вода / ТСА</div>
+            <div id="tileWater" class="val">--.- °C</div>
+            <div id="tileTsa" class="sub">ТСА: --.- °C | 0.0 л</div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;">
+          <h2>Управление этапами процесса</h2>
+          <div class="stages-grid" id="stagesContainer">
+            <button class="stage-btn" data-stage="0. Ожидание" onclick="setStage('0. Ожидание')">0. Ожидание</button>
+            <button class="stage-btn" data-stage="1. Разгон" onclick="setStage('1. Разгон')">1. Разгон</button>
+            <button class="stage-btn" data-stage="2. Работа на себя" onclick="setStage('2. Работа на себя')">2. На себя</button>
+            <button class="stage-btn" data-stage="3. Отбор голов" onclick="setStage('3. Отбор голов')">3. Головы</button>
+            <button class="stage-btn" data-stage="4. Отбор тела" onclick="setStage('4. Отбор тела')">4. Тело</button>
+            <button class="stage-btn" data-stage="5. Отбор хвостов" onclick="setStage('5. Отбор хвостов')">5. Хвосты</button>
+            <button class="stage-btn" data-stage="6. Завершено (Удерж)" onclick="setStage('6. Завершено (Удерж)')">6. Удержание</button>
+            <button class="stage-btn stop" data-stage="7. СТОП" onclick="setStage('7. СТОП')">7. СТОП</button>
+          </div>
+
+          <h2>Оперативное управление</h2>
+          <div class="ctrl-row">
+            <span>Рабочее напряжение РМВ-К (40–220 В)</span>
+            <div class="ctrl-inputs">
+              <input type="number" id="inRmvk" step="2" min="40" max="220" />
+              <button class="btn primary" onclick="setNumber('number.wein_practic_set1_rabochee_napryazhenie_rmv_k_v', 'inRmvk')">Задать</button>
+            </div>
+          </div>
+          <div class="ctrl-row">
+            <span>Скорость отбора тела (мл/ч)</span>
+            <div class="ctrl-inputs">
+              <input type="number" id="inBodySpeed" step="25" min="50" max="3000" />
+              <button class="btn primary" onclick="setNumber('number.wein_practic_set4_skorost_otbora_tela_ml_ch', 'inBodySpeed')">Задать</button>
+            </div>
+          </div>
+          <div class="ctrl-row">
+            <span>Температура СТОП в кубе (°C)</span>
+            <div class="ctrl-inputs">
+              <input type="number" id="inKubStop" step="0.5" min="85" max="100" />
+              <button class="btn primary" onclick="setNumber('number.wein_practic_set6_temperatura_stop_v_kube_c', 'inKubStop')">Задать</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ВКЛАДКА 2: ГРАФИКИ -->
+  <div id="tab-charts" class="tab-content">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="border:none; margin:0;">График температур сессии (живой)</h2>
+        <button class="btn" onclick="clearChart()">Очистить график</button>
+      </div>
+      <canvas id="chartCanvas"></canvas>
+      <div style="display:flex; gap:16px; margin-top:10px; font-size:0.85rem; flex-wrap:wrap;">
+        <span style="color:#ff7b72;">■ Куб (T1)</span>
+        <span style="color:#56d364;">■ Царга 760мм (T4)</span>
+        <span style="color:#79c0ff;">■ Пар 760мм (T7)</span>
+        <span style="color:#d2a8ff;">■ Вода (T3)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ВКЛАДКА 3: УСТАВКИ И РЕЛЕ -->
+  <div id="tab-settings" class="tab-content">
+    <div class="grid-main">
+      <div class="card">
+        <h2>Параметры отбора и защит</h2>
+        <div class="ctrl-row">
+          <span>Скорость отбора голов (мл/ч)</span>
+          <div class="ctrl-inputs">
+            <input type="number" id="inHeadsSpeed" step="10" />
+            <button class="btn primary" onclick="setNumber('number.wein_practic_set2_skorost_otbora_golov_ml_ch', 'inHeadsSpeed')">ОК</button>
+          </div>
+        </div>
+        <div class="ctrl-row">
+          <span>Целевой объём голов (мл)</span>
+          <div class="ctrl-inputs">
+            <input type="number" id="inHeadsVol" step="10" />
+            <button class="btn primary" onclick="setNumber('number.wein_practic_set3_tselevoy_obyem_golov_ml', 'inHeadsVol')">ОК</button>
+          </div>
+        </div>
+        <div class="ctrl-row">
+          <span>Дельта стопа в царге/пару (°C)</span>
+          <div class="ctrl-inputs">
+            <input type="number" id="inDelta" step="0.05" />
+            <button class="btn primary" onclick="setNumber('number.wein_practic_set5_delta_stopa_po_tsarge_paru_c', 'inDelta')">ОК</button>
+          </div>
+        </div>
+        <div class="ctrl-row">
+          <span>Таймер работы на себя (мин)</span>
+          <div class="ctrl-inputs">
+            <input type="number" id="inStabTime" step="5" />
+            <button class="btn primary" onclick="setNumber('number.wein_practic_set7_taymer_raboty_na_sebya_min', 'inStabTime')">ОК</button>
+          </div>
+        </div>
+        <div class="ctrl-row">
+          <span>Калибровка насоса A4988 (шаг/мл)</span>
+          <div class="ctrl-inputs">
+            <input type="number" id="inStepsMl" step="50" />
+            <button class="btn primary" onclick="setNumber('number.wein_practic_calib_shagov_nasosa_a4988_na_1_ml', 'inStepsMl')">ОК</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Прямое управление реле и оповещениями</h2>
+        <div class="ctrl-row">
+          <span>Реле: Разгонный ТЭН (GPIO16)</span>
+          <button id="swRazgon" class="btn" onclick="toggleSwitch('switch.wein_practic_relay_razgonnyy_ten_gpio16')">---</button>
+        </div>
+        <div class="ctrl-row">
+          <span>Реле: Клапан воды (GPIO17)</span>
+          <button id="swWater" class="btn" onclick="toggleSwitch('switch.wein_practic_relay_klapan_vody_gpio17')">---</button>
+        </div>
+        <div class="ctrl-row">
+          <span>Реле: Аварийное отключение (GPIO18)</span>
+          <button id="swEmerg" class="btn" onclick="toggleSwitch('switch.wein_practic_relay_avariynoe_otklyuchenie_gpio18')">---</button>
+        </div>
+        <div class="ctrl-row">
+          <span>Голосовые оповещения (Алиса)</span>
+          <button id="swVoice" class="btn" onclick="toggleSwitch('switch.wein_practic_voice_golosovye_opoveshcheniya_alisa')">---</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ВКЛАДКА 4: КАЛЬКУЛЯТОР -->
+  <div id="tab-calc" class="tab-content">
+    <div class="card">
+      <h2>Калькулятор винокура (головы / тело / разбавление)</h2>
+      <div class="calc-grid">
+        <div>
+          <label class="svg-label">Объём спирта-сырца (л):</label><br/>
+          <input type="number" id="calcVol" value="25" step="0.5" class="wide" oninput="recalc()" />
+        </div>
+        <div>
+          <label class="svg-label">Крепость заливки (%):</label><br/>
+          <input type="number" id="calcAbv1" value="35" step="0.5" class="wide" oninput="recalc()" />
+        </div>
+        <div>
+          <label class="svg-label">Целевая крепость при разбавлении (%):</label><br/>
+          <input type="number" id="calcAbv2" value="40" step="1" class="wide" oninput="recalc()" />
+        </div>
+      </div>
+      <div class="sensors-grid" style="margin-top:16px;">
+        <div class="sensor-tile">
+          <div class="lbl">Абсолютный спирт (АС)</div>
+          <div id="resAs" class="val">8.75 л</div>
+        </div>
+        <div class="sensor-tile">
+          <div class="lbl">Расчёт голов (10% от АС)</div>
+          <div id="resHeads" class="val">875 мл</div>
+        </div>
+        <div class="sensor-tile">
+          <div class="lbl">Товарное тело (96.2%)</div>
+          <div id="resBody" class="val">7.46 л</div>
+        </div>
+        <div class="sensor-tile">
+          <div class="lbl">Воды для разбавления</div>
+          <div id="resDilute" class="val">0.00 л</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ВКЛАДКА 5: ПОДКЛЮЧЕНИЕ К HOME ASSISTANT -->
+  <div id="tab-conn" class="tab-content">
+    <div class="card">
+      <h2>Настройка связи с Home Assistant API</h2>
+      <p style="color:var(--muted); font-size:0.88rem; margin-bottom:12px;">
+        Если страница открыта из папки <code>/config/www/</code> вашего Home Assistant, укажите URL сервера (например, <code>http://192.168.2.10:8123</code>) и Долгосрочный токен доступа (Long-Lived Access Token из профиля HA). Настройки сохраняются локально в браузере.
+      </p>
+      <div class="ctrl-row">
+        <span style="min-width:160px;">URL Home Assistant:</span>
+        <input type="text" id="haUrl" class="wide" placeholder="http://homeassistant.local:8123" />
+      </div>
+      <div class="ctrl-row">
+        <span style="min-width:160px;">Токен доступа (Bearer):</span>
+        <input type="password" id="haToken" class="wide" placeholder="Вставьте Long-Lived Access Token" />
+      </div>
+      <div style="margin-top:12px; display:flex; gap:10px;">
+        <button class="btn primary" onclick="saveHaConfig()">Сохранить и подключиться</button>
+      </div>
+      <h2 style="margin-top:18px;">Журнал событий сессии</h2>
+      <div id="logBox" class="log-box"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const ENTITIES = {
+    stage: 'select.wein_practic_stage_etap_processa',
+    status: 'text_sensor.wein_practic_status_status_processa',
+    alarm: 'binary_sensor.wein_practic_alarm_kriticheskaya_trevoga',
+    pause: 'binary_sensor.wein_practic_status_pauza_otbora_start_stop',
+    kub: 'sensor.wein_practic_t1_temp_v_kube',
+    tsargaCorr: 'sensor.wein_practic_t4_temp_v_tsarge_privedennaya_k_760_mm',
+    water: 'sensor.wein_practic_t3_temp_vody_na_vykhode',
+    tsa: 'sensor.wein_practic_t5_temp_v_tsa',
+    steamCorr: 'sensor.wein_practic_t7_temp_para_privedennaya_k_760_mm',
+    kubAbv: 'sensor.wein_practic_abv1_krepost_v_kube',
+    steamAbv: 'sensor.wein_practic_abv2_krepost_v_strue',
+    pressure: 'sensor.wein_practic_bme280_atmosfernoe_davlenie',
+    flow: 'sensor.wein_practic_flow_raskhod_vody_okhlazhdeniya',
+    waterTotal: 'sensor.wein_practic_watertotal_raskhod_vody_za_pogon',
+    collected: 'sensor.wein_practic_pump_otobrano_na_etape_ml',
+    estTime: 'sensor.wein_practic_time_prognoz_do_kontsa_pogona_min',
+    rmvk: 'number.wein_practic_set1_rabochee_napryazhenie_rmv_k_v',
+    headsSpeed: 'number.wein_practic_set2_skorost_otbora_golov_ml_ch',
+    headsVol: 'number.wein_practic_set3_tselevoy_obyem_golov_ml',
+    bodySpeed: 'number.wein_practic_set4_skorost_otbora_tela_ml_ch',
+    delta: 'number.wein_practic_set5_delta_stopa_po_tsarge_paru_c',
+    kubStop: 'number.wein_practic_set6_temperatura_stop_v_kube_c',
+    stabTime: 'number.wein_practic_set7_taymer_raboty_na_sebya_min',
+    stepsMl: 'number.wein_practic_calib_shagov_nasosa_a4988_na_1_ml',
+    swRazgon: 'switch.wein_practic_relay_razgonnyy_ten_gpio16',
+    swWater: 'switch.wein_practic_relay_klapan_vody_gpio17',
+    swEmerg: 'switch.wein_practic_relay_avariynoe_otklyuchenie_gpio18',
+    swVoice: 'switch.wein_practic_voice_golosovye_opoveshcheniya_alisa'
+  };
+
+  let haUrl = localStorage.getItem('ha_url') || window.location.origin;
+  let haToken = localStorage.getItem('ha_token') || '';
+  document.getElementById('haUrl').value = haUrl;
+  document.getElementById('haToken').value = haToken;
+
+  let chartData = JSON.parse(localStorage.getItem('samovar_chart') || '[]');
+  let lastLoggedStatus = '';
+
+  function addLog(msg) {
+    const box = document.getElementById('logBox');
+    const now = new Date().toLocaleTimeString();
+    box.innerHTML = `[${now}] ${msg}<br/>` + box.innerHTML;
+  }
+
+  function saveHaConfig() {
+    haUrl = document.getElementById('haUrl').value.replace(/\/$/, '');
+    haToken = document.getElementById('haToken').value.trim();
+    localStorage.setItem('ha_url', haUrl);
+    localStorage.setItem('ha_token', haToken);
+    addLog('Настройки подключения сохранены.');
+    pollStates();
+  }
+
+  function switchTab(id, btn) {
+    document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+    document.getElementById('tab-' + id).classList.add('active');
+    btn.classList.add('active');
+    if (id === 'charts') drawChart();
+  }
+
+  async function callService(domain, service, entityId, extra = {}) {
+    if (!haToken) { alert('Укажите токен Home Assistant на вкладке "Подключение HA"'); return; }
+    try {
+      await fetch(`${haUrl}/api/services/${domain}/${service}`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${haToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entity_id: entityId, ...extra })
+      });
+      setTimeout(pollStates, 400);
+    } catch (e) {
+      addLog('Ошибка команды: ' + e.message);
+    }
+  }
+
+  function setStage(stageName) {
+    callService('select', 'select_option', ENTITIES.stage, { option: stageName });
+  }
+
+  function setNumber(entityId, inputId) {
+    const val = parseFloat(document.getElementById(inputId).value);
+    if (!isNaN(val)) callService('number', 'set_value', entityId, { value: val });
+  }
+
+  function toggleSwitch(entityId) {
+    callService('switch', 'toggle', entityId);
+  }
+
+  function fmt(val, dec = 1) {
+    const n = parseFloat(val);
+    return isNaN(n) ? '--.-' : n.toFixed(dec);
+  }
+
+  function syncInput(id, val) {
+    const el = document.getElementById(id);
+    if (document.activeElement !== el && val !== undefined && !isNaN(parseFloat(val))) {
+      el.value = val;
+    }
+  }
+
+  function updateSwitchBtn(btnId, state) {
+    const btn = document.getElementById(btnId);
+    if (state === 'on') { btn.textContent = 'ВКЛ'; btn.className = 'btn on'; }
+    else { btn.textContent = 'ВЫКЛ'; btn.className = 'btn'; }
+  }
+
+  async function pollStates() {
+    if (!haToken) return;
+    try {
+      const res = await fetch(`${haUrl}/api/states`, {
+        headers: { 'Authorization': `Bearer ${haToken}` }
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const all = await res.json();
+      const map = {};
+      all.forEach(item => map[item.entity_id] = item.state);
+
+      const badge = document.getElementById('connBadge');
+      badge.textContent = 'HA: Подключено';
+      badge.className = 'badge online';
+
+      const st = map[ENTITIES.status] || map[ENTITIES.stage] || '---';
+      document.getElementById('statusText').textContent = st;
+      if (st !== lastLoggedStatus) {
+        addLog('Статус: ' + st);
+        lastLoggedStatus = st;
+      }
+
+      const banner = document.getElementById('statusBanner');
+      banner.className = 'status-banner' +
+        (map[ENTITIES.alarm] === 'on' ? ' alarm' : (map[ENTITIES.pause] === 'on' ? ' pause' : ''));
+
+      const pHpa = parseFloat(map[ENTITIES.pressure]);
+      const pMm = isNaN(pHpa) ? '---' : (pHpa * 0.750062).toFixed(1);
+      const est = fmt(map[ENTITIES.estTime], 0);
+      document.getElementById('headerMeta').textContent = `${pMm} мм рт.ст. | Осталось: ${est} мин`;
+
+      // SVG & Tiles
+      const kub = fmt(map[ENTITIES.kub], 1);
+      const tsarga = fmt(map[ENTITIES.tsargaCorr], 2);
+      const steam = fmt(map[ENTITIES.steamCorr], 2);
+      const water = fmt(map[ENTITIES.water], 1);
+      const tsa = fmt(map[ENTITIES.tsa], 1);
+      const kubAbv = fmt(map[ENTITIES.kubAbv], 1);
+      const steamAbv = fmt(map[ENTITIES.steamAbv], 1);
+      const coll = fmt(map[ENTITIES.collected], 0);
+      const wFlow = fmt(map[ENTITIES.flow], 2);
+      const wTot = fmt(map[ENTITIES.waterTotal], 1);
+      const rmvk = fmt(map[ENTITIES.rmvk], 0);
+
+      document.getElementById('svgKub').textContent = `${kub} °C`;
+      document.getElementById('svgTsarga').textContent = `${tsarga} °C`;
+      document.getElementById('svgSteam').textContent = `${steam} °C`;
+      document.getElementById('svgWater').textContent = `${water} °C`;
+      document.getElementById('svgWaterFlow').textContent = `${wFlow} л/м`;
+      document.getElementById('svgTsa').textContent = `${tsa} °C`;
+      document.getElementById('svgAbv').textContent = `Куб: ${kubAbv}% | Струя: ${steamAbv}%`;
+      document.getElementById('svgVol').textContent = `${coll} мл`;
+      document.getElementById('svgPower').textContent = `РМВ-К: ${rmvk} В`;
+
+      const curStage = map[ENTITIES.stage] || '';
+      const activeRate = curStage === '3. Отбор голов' ? fmt(map[ENTITIES.headsSpeed], 0)
+                       : (curStage === '4. Отбор тела' && map[ENTITIES.pause] !== 'on' ? fmt(map[ENTITIES.bodySpeed], 0) : '0');
+      document.getElementById('svgFlow').textContent = `${activeRate} мл/ч`;
+
+      document.getElementById('tileKub').textContent = `${kub} °C`;
+      document.getElementById('tileKubAbv').textContent = `В кубе: ${kubAbv} %`;
+      document.getElementById('tileTsarga').textContent = `${tsarga} °C`;
+      document.getElementById('tileSteam').textContent = `T7 Пар: ${steam} °C`;
+      document.getElementById('tileCollected').textContent = `${coll} мл (${activeRate} мл/ч)`;
+      document.getElementById('tileSteamAbv').textContent = `В струе: ${steamAbv} %`;
+      document.getElementById('tileWater').textContent = `${water} °C (${wFlow} л/м)`;
+      document.getElementById('tileTsa').textContent = `ТСА: ${tsa} °C | Всего: ${wTot} л`;
+
+      document.querySelectorAll('.stage-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.stage === curStage);
+      });
+
+      syncInput('inRmvk', map[ENTITIES.rmvk]);
+      syncInput('inBodySpeed', map[ENTITIES.bodySpeed]);
+      syncInput('inKubStop', map[ENTITIES.kubStop]);
+      syncInput('inHeadsSpeed', map[ENTITIES.headsSpeed]);
+      syncInput('inHeadsVol', map[ENTITIES.headsVol]);
+      syncInput('inDelta', map[ENTITIES.delta]);
+      syncInput('inStabTime', map[ENTITIES.stabTime]);
+      syncInput('inStepsMl', map[ENTITIES.stepsMl]);
+
+      updateSwitchBtn('swRazgon', map[ENTITIES.swRazgon]);
+      updateSwitchBtn('swWater', map[ENTITIES.swWater]);
+      updateSwitchBtn('swEmerg', map[ENTITIES.swEmerg]);
+      updateSwitchBtn('swVoice', map[ENTITIES.swVoice]);
+
+      // Record chart point
+      if (!isNaN(parseFloat(kub))) {
+        chartData.push({
+          t: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}),
+          kub: parseFloat(kub),
+          tsarga: parseFloat(tsarga),
+          steam: parseFloat(steam),
+          water: parseFloat(water)
+        });
+        if (chartData.length > 300) chartData.shift();
+        localStorage.setItem('samovar_chart', JSON.stringify(chartData));
+        if (document.getElementById('tab-charts').classList.contains('active')) drawChart();
+      }
+    } catch (e) {
+      const badge = document.getElementById('connBadge');
+      badge.textContent = 'HA: Ошибка связи';
+      badge.className = 'badge offline';
+    }
+  }
+
+  function clearChart() {
+    chartData = [];
+    localStorage.removeItem('samovar_chart');
+    drawChart();
+  }
+
+  function drawChart() {
+    const canvas = document.getElementById('chartCanvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = canvas.clientWidth;
+    canvas.height = canvas.clientHeight;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (chartData.length < 2) return;
+
+    const pad = 35;
+    const w = canvas.width - pad * 2;
+    const h = canvas.height - pad * 2;
+    const minT = 20, maxT = 102;
+
+    // Grid
+    ctx.strokeStyle = '#3d3028';
+    ctx.lineWidth = 1;
+    ctx.font = '11px sans-serif';
+    ctx.fillStyle = '#a6988e';
+    for (let temp = 20; temp <= 100; temp += 10) {
+      const y = pad + h - ((temp - minT) / (maxT - minT)) * h;
+      ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(pad + w, y); ctx.stroke();
+      ctx.fillText(temp + '°', 4, y + 4);
+    }
+
+    function plotLine(key, color) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      chartData.forEach((pt, idx) => {
+        if (isNaN(pt[key])) return;
+        const x = pad + (idx / (chartData.length - 1)) * w;
+        const y = pad + h - ((pt[key] - minT) / (maxT - minT)) * h;
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    plotLine('kub', '#ff7b72');
+    plotLine('tsarga', '#56d364');
+    plotLine('steam', '#79c0ff');
+    plotLine('water', '#d2a8ff');
+  }
+
+  function recalc() {
+    const v = parseFloat(document.getElementById('calcVol').value) || 0;
+    const c1 = parseFloat(document.getElementById('calcAbv1').value) || 0;
+    const c2 = parseFloat(document.getElementById('calcAbv2').value) || 0;
+    const as = v * (c1 / 100);
+    const heads = as * 100;
+    const body = (as * 0.82) / 0.962;
+    const dilute = (c2 > 0 && c1 > c2) ? v * (c1 / c2 - 1) : 0;
+
+    document.getElementById('resAs').textContent = as.toFixed(2) + ' л';
+    document.getElementById('resHeads').textContent = heads.toFixed(0) + ' мл';
+    document.getElementById('resBody').textContent = body.toFixed(2) + ' л';
+    document.getElementById('resDilute').textContent = dilute.toFixed(2) + ' л';
+  }
+
+  recalc();
+  pollStates();
+  setInterval(pollStates, 2500);
+</script>
+</body>
+</html>
