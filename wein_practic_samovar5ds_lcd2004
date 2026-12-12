@@ -1,0 +1,1072 @@
+# Board: ESP32-S3 DevKitC-1 (16R8)
+# Firmware: Wein Practic 37L (Samovar 7.02 Logic Port for ESPHome)
+# Hardware Pins:
+# - LCD2004 (I2C): SDA=GPIO8, SCL=GPIO9
+# - BME280 (I2C): SDA=GPIO8, SCL=GPIO9
+# - 5x DS18B20 (1-Wire): GPIO1 (Куб, Царга, Пар, Вода, ТСА)
+# - Flow YF-S201: GPIO19
+# - RMV-K via ADUM1201 (UART): TX=GPIO43, RX=GPIO44
+# - Stepper A4988: STEP=GPIO41, DIR=GPIO42
+# - Encoder EC11: S1=GPIO47, S2=GPIO21, KEY=GPIO38
+# - Buttons: Alarm=GPIO36, Razgon=GPIO37
+# - Relays: Razgon=GPIO16, Water=GPIO17, Emergency=GPIO18
+
+esphome:
+  name: wein-practic
+  friendly_name: Wein_Practic
+  on_boot:
+    priority: 600
+    then:
+      - lambda: |-
+          id(det_hist_temp).resize(30, 0.0f);
+          id(det_hist_ms).resize(30, 0);
+      - if:
+          condition:
+            lambda: 'return id(saved_heating_state);'
+          then:
+            - globals.set:
+                id: saved_heating_state
+                value: 'false'
+            - text_sensor.template.publish:
+                id: process_status
+                state: "ВНИМАНИЕ: Сбой питания! Нагрев выключен."
+            - script.execute:
+                id: alice_say
+                msg: "Внимание! Обнаружен сбой питания. Нагрев не возобновлён автоматически."
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+  baud_rate: 0
+
+api:
+  encryption:
+    key: "lKMpirbt0hjHdQgWsk+b3he1KI+pL9v3tkAZkGQ3G94="
+
+ota:
+  - platform: esphome
+    encryption:
+      key: "lKMpirbt0hjHdQgWsk+b3he1KI+pL9v3tkAZkGQ3G94="
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: wein-practic Fallback Hotspot
+    password: "ObAjPP8KzFTD"
+
+captive_portal:
+
+# Шина I2C для LCD2004 и BME280
+i2c:
+  id: bus_i2c
+  sda: GPIO8
+  scl: GPIO9
+  scan: true
+
+# Шина 1-Wire для 5 датчиков DS18B20
+one_wire:
+  - platform: gpio
+    id: one_wire_gpio_1
+    pin: GPIO1
+
+# UART для РМВ-К через ADUM1201
+uart:
+  id: uart_rmvk
+  tx_pin: GPIO43
+  rx_pin: GPIO44
+  baud_rate: 9600
+  rx_buffer_size: 256
+
+# Глобальные переменные (логика Самовара 7.02)
+globals:
+  - id: saved_heating_state
+    type: bool
+    restore_value: yes
+    initial_value: 'false'
+  - id: menu_page
+    type: int
+    initial_value: '0' # 0:Экран1, 1:Экран2(Прогноз/Объем), 2:Этап, 3:U РМВ-К, 4:Отбор мл/ч, 5:Т Стоп
+  - id: edit_mode
+    type: bool
+    initial_value: 'false'
+  - id: tsarga_shelf_temp
+    type: float
+    restore_value: yes
+    initial_value: '78.0'
+  - id: steam_shelf_temp
+    type: float
+    restore_value: yes
+    initial_value: '78.0'
+  - id: body_autoset_done
+    type: bool
+    initial_value: 'false'
+  - id: rozgon_done
+    type: bool
+    initial_value: 'false'
+  - id: collected_stage_ml
+    type: float
+    initial_value: '0.0'
+  - id: collected_total_ml
+    type: float
+    initial_value: '0.0'
+  - id: current_flow_rate
+    type: float
+    initial_value: '0.0'
+  - id: correction_factor
+    type: float
+    initial_value: '1.0'
+  - id: selection_paused_by_delta
+    type: bool
+    initial_value: 'false'
+  - id: row_stop_pause_count
+    type: int
+    initial_value: '0'
+  - id: pause_seconds_left
+    type: int
+    initial_value: '0'
+  - id: program_done_hold_sec
+    type: int
+    initial_value: '0'
+  - id: stab_stable_seconds
+    type: int
+    initial_value: '0'
+  - id: stab_notified
+    type: bool
+    initial_value: 'false'
+  - id: sensor_err_count
+    type: int
+    initial_value: '0'
+  - id: boil_started
+    type: bool
+    initial_value: 'false'
+  - id: boil_start_ms
+    type: uint32_t
+    initial_value: '0'
+  - id: boil_init_temp
+    type: float
+    initial_value: '0.0'
+  - id: det_hist_temp
+    type: std::vector<float>
+    restore_value: no
+  - id: det_hist_ms
+    type: std::vector<uint32_t>
+    restore_value: no
+  - id: det_hist_idx
+    type: int
+    initial_value: '0'
+  - id: det_hist_size
+    type: int
+    initial_value: '0'
+  - id: det_trend_c_min
+    type: float
+    initial_value: '0.0'
+  - id: det_variance
+    type: float
+    initial_value: '0.0'
+  - id: det_bg_sum
+    type: float
+    initial_value: '0.0'
+  - id: det_bg_sumsq
+    type: float
+    initial_value: '0.0'
+  - id: det_bg_count
+    type: int
+    initial_value: '0'
+  - id: det_bg_threshold
+    type: float
+    initial_value: '0.0'
+  - id: det_crit_confirm
+    type: int
+    initial_value: '0'
+  - id: det_grace_until_ms
+    type: uint32_t
+    initial_value: '0'
+  - id: det_last_pipe_sensor
+    type: int
+    initial_value: '-1' # -1:не задан, 0:Пар, 1:Царга
+  - id: det_status_code
+    type: int
+    initial_value: '0'
+
+# Режимы и этапы процесса
+select:
+  - platform: template
+    id: samovar_mode
+    name: "Mode: Режим работы"
+    options:
+      - "1. Дистилляция"
+      - "2. Ректификация"
+    initial_option: "2. Ректификация"
+    optimistic: true
+    restore_value: yes
+
+  - platform: template
+    id: samovar_stage
+    name: "Stage: Этап процесса"
+    options:
+      - "0. Ожидание"
+      - "1. Разгон"
+      - "2. Работа на себя"
+      - "3. Отбор голов"
+      - "4. Отбор тела"
+      - "5. Отбор хвостов"
+      - "6. Завершено (Удерж)"
+      - "7. СТОП"
+    initial_option: "0. Ожидание"
+    optimistic: true
+    on_value:
+      then:
+        - lambda: |-
+            id(collected_stage_ml) = 0.0f;
+            id(row_stop_pause_count) = 0;
+            id(selection_paused_by_delta) = false;
+            id(program_done_hold_sec) = 0;
+
+            if (x == "0. Ожидание" || x == "7. СТОП") {
+              id(saved_heating_state) = false;
+              id(relay_razgon).turn_off();
+              id(stepper_pump).set_target(0);
+              id(current_flow_rate) = 0.0f;
+              id(script_rmvk_off).execute();
+              if (x == "0. Ожидание") id(relay_water).turn_off();
+            } else if (x == "1. Разгон") {
+              id(saved_heating_state) = true;
+              id(rozgon_done) = false;
+              id(boil_started) = false;
+              id(relay_emergency).turn_on();
+              id(relay_razgon).turn_on();
+              id(stepper_pump).set_target(0);
+              id(current_flow_rate) = 0.0f;
+              id(script_rmvk_set_voltage).execute(220.0f);
+              id(alice_say).execute("Запущен режим разгона колонны.");
+            } else if (x == "2. Работа на себя") {
+              id(saved_heating_state) = true;
+              id(relay_razgon).turn_off();
+              id(relay_water).turn_on();
+              id(stepper_pump).set_target(0);
+              id(current_flow_rate) = 0.0f;
+              id(stab_stable_seconds) = 0;
+              id(stab_notified) = false;
+              id(pause_seconds_left) = (int)(id(stab_timer_min).state * 60);
+              id(script_rmvk_set_voltage).execute(id(rmvk_work_voltage).state);
+              id(alice_say).execute("Разгон завершён. Подана вода, колонна работает на себя.");
+            } else if (x == "3. Отбор голов") {
+              id(saved_heating_state) = true;
+              id(relay_razgon).turn_off();
+              id(relay_water).turn_on();
+              id(correction_factor) = 1.0f;
+              id(current_flow_rate) = id(heads_speed_mlh).state;
+              id(script_update_pump).execute();
+              id(alice_say).execute("Запущен отбор голов.");
+            } else if (x == "4. Отбор тела") {
+              id(saved_heating_state) = true;
+              id(relay_razgon).turn_off();
+              id(relay_water).turn_on();
+              id(tsarga_shelf_temp) = id(temp_tsarga_corr).state;
+              id(steam_shelf_temp) = id(temp_steam_corr).state;
+              id(body_autoset_done) = false;
+              id(correction_factor) = 1.0f;
+              id(det_grace_until_ms) = millis() + 30000UL;
+              id(det_bg_sum) = 0; id(det_bg_sumsq) = 0; id(det_bg_count) = 0;
+              id(current_flow_rate) = id(body_speed_mlh).state;
+              id(script_update_pump).execute();
+              id(alice_say).execute("Полка зафиксирована. Запущен отбор тела.");
+            } else if (x == "5. Отбор хвостов") {
+              id(saved_heating_state) = true;
+              id(stepper_pump).set_target(0);
+              id(current_flow_rate) = 0.0f;
+              id(alice_say).execute("Переход на отбор хвостов. Переключите приёмную ёмкость.");
+            } else if (x == "6. Завершено (Удерж)") {
+              id(stepper_pump).set_target(0);
+              id(current_flow_rate) = 0.0f;
+              id(program_done_hold_sec) = 30 * 60; // PROGRAM_DONE_AUTO_POWEROFF_MIN = 30 мин
+              id(alice_say).execute("Программа отбора завершена. Колонна удерживается на себя 30 минут.");
+            }
+
+# Уставки и калибровки
+number:
+  - platform: template
+    id: rmvk_work_voltage
+    name: "Set1: Рабочее напряжение РМВ-К (В)"
+    min_value: 40
+    max_value: 220
+    step: 2
+    initial_value: 165
+    unit_of_measurement: "В"
+    optimistic: true
+    restore_value: yes
+    set_action:
+      - if:
+          condition:
+            lambda: 'return id(saved_heating_state) && id(samovar_stage).current_option() != "1. Разгон";'
+          then:
+            - script.execute:
+                id: script_rmvk_set_voltage
+                volts: !lambda 'return x;'
+
+  - platform: template
+    id: heads_speed_mlh
+    name: "Set2: Скорость отбора голов (мл/ч)"
+    min_value: 10
+    max_value: 500
+    step: 10
+    initial_value: 60
+    unit_of_measurement: "мл/ч"
+    optimistic: true
+    restore_value: yes
+
+  - platform: template
+    id: heads_target_ml
+    name: "Set3: Целевой объём голов (мл)"
+    min_value: 0
+    max_value: 2000
+    step: 10
+    initial_value: 250
+    unit_of_measurement: "мл"
+    optimistic: true
+    restore_value: yes
+
+  - platform: template
+    id: body_speed_mlh
+    name: "Set4: Скорость отбора тела (мл/ч)"
+    min_value: 50
+    max_value: 3000
+    step: 25
+    initial_value: 900
+    unit_of_measurement: "мл/ч"
+    optimistic: true
+    restore_value: yes
+    set_action:
+      - if:
+          condition:
+            lambda: 'return id(samovar_stage).current_option() == "4. Отбор тела" && !id(selection_paused_by_delta);'
+          then:
+            - globals.set:
+                id: current_flow_rate
+                value: !lambda 'return x;'
+            - script.execute: script_update_pump
+
+  - platform: template
+    id: delta_setting
+    name: "Set5: Дельта стопа по царге/пару (°C)"
+    min_value: 0.05
+    max_value: 1.50
+    step: 0.05
+    initial_value: 0.25
+    unit_of_measurement: "°C"
+    optimistic: true
+    restore_value: yes
+
+  - platform: template
+    id: kub_stop_temp
+    name: "Set6: Температура СТОП в кубе (°C)"
+    min_value: 85.0
+    max_value: 100.0
+    step: 0.5
+    initial_value: 98.5
+    unit_of_measurement: "°C"
+    optimistic: true
+    restore_value: yes
+
+  - platform: template
+    id: stab_timer_min
+    name: "Set7: Таймер работы на себя (мин)"
+    min_value: 5
+    max_value: 60
+    step: 5
+    initial_value: 20
+    unit_of_measurement: "мин"
+    optimistic: true
+    restore_value: yes
+
+  - platform: template
+    id: steps_per_ml
+    name: "Calib: Шагов насоса A4988 на 1 мл"
+    min_value: 100
+    max_value: 20000
+    step: 50
+    initial_value: 1600
+    unit_of_measurement: "шаг/мл"
+    optimistic: true
+    restore_value: yes
+
+# Силовые реле (по вашей распиновке)
+switch:
+  - platform: gpio
+    id: relay_razgon
+    name: "Relay: Разгонный ТЭН (GPIO16)"
+    pin: GPIO16
+    inverted: true
+    restore_mode: ALWAYS_OFF
+
+  - platform: gpio
+    id: relay_water
+    name: "Relay: Клапан воды (GPIO17)"
+    pin: GPIO17
+    inverted: true
+    restore_mode: ALWAYS_OFF
+
+  - platform: gpio
+    id: relay_emergency
+    name: "Relay: Аварийное отключение (GPIO18)"
+    pin: GPIO18
+    inverted: true
+    restore_mode: ALWAYS_ON
+
+  - platform: template
+    id: voice_notify_switch
+    name: "Voice: Голосовые оповещения (Алиса)"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+# Шаговый двигатель перистальтического насоса A4988 (DIR=GPIO42, STEP=GPIO41)
+stepper:
+  - platform: a4988
+    id: stepper_pump
+    step_pin: GPIO41
+    dir_pin: GPIO42
+    max_speed: 2000 steps/s
+    acceleration: 500 steps/s^2
+    deceleration: 500 steps/s^2
+
+# Энкодер и физические кнопки (по вашей распиновке)
+binary_sensor:
+  - platform: template
+    id: alarm_flag
+    name: "Alarm: Критическая тревога"
+    device_class: problem
+
+  - platform: template
+    id: selection_paused_sensor
+    name: "Status: Пауза отбора (Старт-Стоп)"
+    device_class: problem
+    lambda: 'return id(selection_paused_by_delta);'
+
+  # Кнопка энкодера (KEY = GPIO38)
+  - platform: gpio
+    name: "Кнопка энкодера (KEY)"
+    pin:
+      number: GPIO38
+      mode: { input: true, pullup: true }
+      inverted: true
+    filters:
+      - delayed_on: 30ms
+    on_press:
+      then:
+        - lambda: |-
+            if (id(menu_page) <= 1) {
+              id(menu_page) = 2; // Переход в меню настроек
+            } else if (!id(edit_mode)) {
+              id(edit_mode) = true;
+            } else {
+              id(edit_mode) = false;
+            }
+
+  # Кнопка "АВАРИЯ" (GPIO36)
+  - platform: gpio
+    name: "Кнопка Авария (GPIO36)"
+    pin:
+      number: GPIO36
+      mode: { input: true, pullup: true }
+      inverted: true
+    filters:
+      - delayed_on: 30ms
+    on_press:
+      then:
+        - script.execute:
+            id: emergency_stop_script
+            reason: "Нажата физическая кнопка АВАРИЯ!"
+
+  # Кнопка "РАЗГОН" (GPIO37)
+  - platform: gpio
+    name: "Кнопка Разгон (GPIO37)"
+    pin:
+      number: GPIO37
+      mode: { input: true, pullup: true }
+      inverted: true
+    filters:
+      - delayed_on: 50ms
+    on_press:
+      then:
+        - binary_sensor.template.publish:
+            id: alarm_flag
+            state: OFF
+        - select.set:
+            id: samovar_stage
+            option: "1. Разгон"
+        - lambda: |-
+            id(menu_page) = 0;
+            id(edit_mode) = false;
+
+# Датчики (5x DS18B20 на GPIO1, BME280 на GPIO8/9, YF-S201 на GPIO19, Энкодер на GPIO47/21)
+sensor:
+  # 1. Энкодер EC11 (S1=GPIO47, S2=GPIO21)
+  - platform: rotary_encoder
+    name: "Энкодер меню"
+    pin_a:
+      number: GPIO47
+      mode: { input: true }
+    pin_b:
+      number: GPIO21
+      mode: { input: true }
+    resolution: 2
+    on_clockwise:
+      then:
+        - lambda: |-
+            if (!id(edit_mode)) {
+              id(menu_page) = (id(menu_page) + 1) % 6;
+            } else {
+              if (id(menu_page) == 2) id(samovar_stage).make_call().select_next().perform();
+              if (id(menu_page) == 3) id(rmvk_work_voltage).make_call().number_increment(false).perform();
+              if (id(menu_page) == 4) id(body_speed_mlh).make_call().number_increment(false).perform();
+              if (id(menu_page) == 5) id(kub_stop_temp).make_call().number_increment(false).perform();
+            }
+    on_anticlockwise:
+      then:
+        - lambda: |-
+            if (!id(edit_mode)) {
+              id(menu_page) = (id(menu_page) + 5) % 6;
+            } else {
+              if (id(menu_page) == 2) id(samovar_stage).make_call().select_previous().perform();
+              if (id(menu_page) == 3) id(rmvk_work_voltage).make_call().number_decrement(false).perform();
+              if (id(menu_page) == 4) id(body_speed_mlh).make_call().number_decrement(false).perform();
+              if (id(menu_page) == 5) id(kub_stop_temp).make_call().number_decrement(false).perform();
+            }
+
+  # 2. Датчик атмосферного давления BME280 (GPIO8/9)
+  - platform: bme280_i2c
+    i2c_id: bus_i2c
+    address: 0x76
+    update_interval: 10s
+    pressure:
+      id: bme_pressure_hpa
+      name: "BME280: Атмосферное давление"
+
+  # 3. Датчик потока воды YF-S201 (GPIO19)
+  - platform: pulse_counter
+    pin:
+      number: GPIO19
+      mode: { input: true, pullup: true }
+    id: water_flow_sensor
+    name: "Flow: Расход воды охлаждения"
+    unit_of_measurement: "л/мин"
+    accuracy_decimals: 2
+    update_interval: 4s
+    filters:
+      - multiply: 0.002222 # 1 / 450 имп/л
+    total:
+      id: water_total_liters
+      name: "WaterTotal: Расход воды за погон"
+      unit_of_measurement: "л"
+      accuracy_decimals: 1
+      filters:
+        - multiply: 0.002222
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return id(saved_heating_state) && id(relay_water).state && x < 0.25 && id(temp_kub).state > 77.0;'
+            then:
+              - script.execute:
+                  id: emergency_stop_script
+                  reason: "Пропал проток воды охлаждения!"
+
+  # 4. Пять датчиков DS18B20 на GPIO1 (первые 4 с вашими адресами, 5-й по индексу)
+  - platform: dallas_temp
+    id: temp_kub
+    address: 0x6400000079ef6128
+    name: "T1: Темп в кубе"
+    update_interval: 2s
+    on_value:
+      then:
+        # Порог открытия клапана воды Samovar_ini.h (OPEN_VALVE_TANK_TEMP = 77°C)
+        - if:
+            condition:
+              lambda: 'return id(saved_heating_state) && x >= 77.0 && !id(relay_water).state;'
+            then:
+              - switch.turn_on: relay_water
+        # Начало кипения для расчёта спиртуозности
+        - lambda: |-
+            if (!id(boil_started) && id(saved_heating_state) && x >= 75.0 && id(relay_water).state) {
+              id(boil_started) = true;
+              id(boil_start_ms) = millis();
+              id(boil_init_temp) = x;
+            }
+        # Стоп по температуре куба (MAX_STEAM_TEMP / DEFAULT_DIST_TEMP = 99.9°C или уставка)
+        - if:
+            condition:
+              lambda: 'return id(saved_heating_state) && (x >= id(kub_stop_temp).state || x >= 99.9);'
+            then:
+              - select.set:
+                  id: samovar_stage
+                  option: "6. Завершено (Удерж)"
+
+  - platform: dallas_temp
+    id: temp_tsarga_raw
+    address: 0xa60000007cb87528
+    name: "T2: Темп в царге (факт)"
+    update_interval: 2s
+
+  - platform: dallas_temp
+    id: temp_water
+    address: 0x500000007a0f2f28
+    name: "T3: Темп воды на выходе"
+    update_interval: 2s
+    on_value:
+      then:
+        # Предупреждение по воде ALARM_WATER_TEMP = 70°C (снижаем напряжение РМВ-К)
+        - if:
+            condition:
+              lambda: 'return id(saved_heating_state) && x >= 70.0 && x < 75.0;'
+            then:
+              - script.execute:
+                  id: script_rmvk_set_voltage
+                  volts: !lambda 'return id(rmvk_work_voltage).state - 5.0f;'
+        # Аварийный стоп MAX_WATER_TEMP = 75°C
+        - if:
+            condition:
+              lambda: 'return id(saved_heating_state) && x >= 75.0;'
+            then:
+              - script.execute:
+                  id: emergency_stop_script
+                  reason: "Перегрев воды охлаждения (>75°C)!"
+
+  - platform: dallas_temp
+    id: temp_tsa
+    address: 0xcb00000079130428
+    name: "T5: Темп в ТСА"
+    update_interval: 2s
+    on_value:
+      then:
+        # Аварийный стоп MAX_ACP_TEMP = 75°C
+        - if:
+            condition:
+              lambda: 'return id(saved_heating_state) && x >= 75.0;'
+            then:
+              - script.execute:
+                  id: emergency_stop_script
+                  reason: "Прорыв паров в ТСА (>75°C)!"
+
+  # 5-й датчик DS18B20 (Пар вверху колонны) - после первого запуска замените index: 4 на его HEX-адрес из лога!
+  - platform: dallas_temp
+    id: temp_steam_raw
+    index: 4
+    name: "T6: Темп пара вверху колонны"
+    update_interval: 2s
+    on_value:
+      then:
+        # Порог выхода из разгона Samovar_ini.h (CHANGE_POWER_MODE_STEAM_TEMP = 39°C)
+        - if:
+            condition:
+              lambda: 'return id(samovar_stage).current_option() == "1. Разгон" && !id(rozgon_done) && x >= 39.0;'
+            then:
+              - globals.set:
+                  id: rozgon_done
+                  value: 'true'
+              - select.set:
+                  id: samovar_stage
+                  option: "2. Работа на себя"
+
+  # Приведённая к 760 мм рт.ст. температура царги и пара
+  - platform: template
+    id: temp_tsarga_corr
+    name: "T4: Темп в царге (приведённая к 760 мм)"
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: 2s
+    lambda: |-
+      float t = id(temp_tsarga_raw).state;
+      float p = id(bme_pressure_hpa).state;
+      if (isnan(t)) return NAN;
+      if (isnan(p) || p <= 0) return t;
+      return t - ((p * 0.750062f) - 760.0f) * 0.037f;
+
+  - platform: template
+    id: temp_steam_corr
+    name: "T7: Темп пара (приведённая к 760 мм)"
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: 2s
+    lambda: |-
+      float t = id(temp_steam_raw).state;
+      float p = id(bme_pressure_hpa).state;
+      if (isnan(t)) return NAN;
+      if (isnan(p) || p <= 0) return t;
+      return t - ((p * 0.750062f) - 760.0f) * 0.037f;
+
+  # Расчёт крепости в кубе и в струе (формула Lai 2014 из Самовара)
+  - platform: template
+    id: kub_abv
+    name: "ABV1: Крепость в кубе"
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      if (!id(boil_started)) return 0.0;
+      float t = id(temp_kub).state;
+      float p = id(bme_pressure_hpa).state;
+      if (isnan(t)) return 0.0;
+      float p_mmhg = (!isnan(p) && p > 0) ? (p * 0.750062f) : 760.0f;
+      float tc = t - (p_mmhg - 760.0f) * 0.037f;
+      if (tc <= 78.17f) return 97.1f;
+      if (tc >= 100.0f) return 0.0f;
+      static const float T[] = {100.0f, 96.12f, 92.46f, 86.64f, 83.51f, 81.73f, 80.74f, 79.91f, 79.58f, 78.89f, 78.52f, 78.49f, 78.25f, 78.17f};
+      static const float A[] = {0.0f, 4.71f, 10.58f, 27.07f, 43.48f, 59.24f, 70.05f, 78.69f, 81.51f, 86.62f, 92.09f, 93.84f, 95.73f, 97.09f};
+      for (int i = 0; i < 13; i++) {
+        if (tc <= T[i] && tc >= T[i + 1]) {
+          return A[i + 1] + (A[i] - A[i + 1]) * (tc - T[i + 1]) / (T[i] - T[i + 1]);
+        }
+      }
+      return 0.0f;
+
+  - platform: template
+    id: steam_abv
+    name: "ABV2: Крепость в струе"
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      if (!id(boil_started)) return 0.0;
+      float t = id(temp_kub).state;
+      float p = id(bme_pressure_hpa).state;
+      if (isnan(t)) return 0.0;
+      float p_mmhg = (!isnan(p) && p > 0) ? (p * 0.750062f) : 760.0f;
+      float tc = t - (p_mmhg - 760.0f) * 0.037f;
+      if (tc <= 78.17f) return 97.1f;
+      if (tc >= 100.0f) return 0.0f;
+      static const float T[] = {100.0f, 96.12f, 92.46f, 86.64f, 83.51f, 81.73f, 80.74f, 79.91f, 79.58f, 78.89f, 78.52f, 78.49f, 78.25f, 78.17f};
+      static const float S[] = {0.0f, 35.36f, 55.28f, 73.72f, 80.33f, 84.07f, 85.54f, 87.49f, 88.53f, 90.61f, 93.35f, 94.57f, 95.96f, 97.09f};
+      for (int i = 0; i < 13; i++) {
+        if (tc <= T[i] && tc >= T[i + 1]) {
+          return S[i + 1] + (S[i] - S[i + 1]) * (tc - T[i + 1]) / (T[i] - T[i + 1]);
+        }
+      }
+      return 0.0f;
+
+  - platform: template
+    id: est_minutes_left
+    name: "Time: Прогноз до конца погона (мин)"
+    unit_of_measurement: "мин"
+    accuracy_decimals: 0
+    update_interval: 15s
+    lambda: |-
+      if (!id(saved_heating_state) || isnan(id(temp_kub).state) || !id(boil_started)) return 0.0;
+      float rem_t = id(kub_stop_temp).state - id(temp_kub).state;
+      if (rem_t <= 0.0f) return 0.0;
+      float elapsed_min = (float)(millis() - id(boil_start_ms)) / 60000.0f;
+      if (elapsed_min < 1.0f) return 0.0;
+      float rate = (id(temp_kub).state - id(boil_init_temp)) / elapsed_min;
+      if (rate <= 0.01f) return 0.0;
+      float mins = rem_t / rate;
+      return (mins > 999.0f) ? 999.0f : mins;
+
+  - platform: template
+    id: collected_ml_sensor
+    name: "Pump: Отобрано на этапе (мл)"
+    unit_of_measurement: "мл"
+    accuracy_decimals: 0
+    update_interval: 2s
+    lambda: 'return id(collected_stage_ml);'
+
+text_sensor:
+  - platform: template
+    id: process_status
+    name: "Status: Статус процесса"
+    update_interval: 4s
+    lambda: |-
+      if (id(alarm_flag).state) return {"АВАРИЙНАЯ БЛОКИРОВКА!"};
+      if (id(selection_paused_by_delta)) return {"ПАУЗА ОТБОРА (Старт-Стоп)!"};
+      return {id(samovar_stage).current_option()};
+
+# Периодические задачи: учёт объёма, детектор примесей Самовара и таймеры
+interval:
+  # 1. Подсчёт отобранного объёма (мл) каждую секунду и автопереход с голов на тело
+  - interval: 1s
+    then:
+      - lambda: |-
+          std::string st = id(samovar_stage).current_option();
+          if ((st == "3. Отбор голов" || st == "4. Отбор тела") && !id(selection_paused_by_delta) && id(current_flow_rate) > 0) {
+            float ml_per_sec = id(current_flow_rate) / 3600.0f;
+            id(collected_stage_ml) += ml_per_sec;
+            id(collected_total_ml) += ml_per_sec;
+            if (st == "3. Отбор голов" && id(heads_target_ml).state > 0 && id(collected_stage_ml) >= id(heads_target_ml).state) {
+              id(samovar_stage).make_call().set_option("4. Отбор тела").perform();
+            }
+          }
+          // Таймер работы на себя
+          if (id(pause_seconds_left) > 0) {
+            id(pause_seconds_left) -= 1;
+            if (id(pause_seconds_left) == 0) {
+              id(alice_say).execute("Таймер работы на себя завершён. Можно переходить к отбору голов.");
+            }
+          }
+          // Таймер удержания 30 мин после завершения программы (PROGRAM_DONE_AUTO_POWEROFF_MIN)
+          if (id(program_done_hold_sec) > 0) {
+            id(program_done_hold_sec) -= 1;
+            if (id(program_done_hold_sec) == 0) {
+              id(select_stop_script).execute();
+            }
+          }
+
+  # 2. Регрессионный детектор примесей и Старт-Стоп (impurity_detector.h)
+  - interval: 4s
+    then:
+      - lambda: |-
+          std::string st = id(samovar_stage).current_option();
+          uint32_t now = millis();
+
+          // Проверка стабилизации пара в режиме "Работа на себя" (6 минут < 0.1°C)
+          if (st == "2. Работа на себя" && !isnan(id(temp_steam_corr).state) && id(det_hist_size) >= 2) {
+            int last_i = (id(det_hist_idx) - 1 + 30) % 30;
+            int prev_i = (id(det_hist_idx) - 2 + 30) % 30;
+            if (fabs(id(det_hist_temp)[last_i] - id(det_hist_temp)[prev_i]) < 0.10f) {
+              id(stab_stable_seconds) += 4;
+              if (id(stab_stable_seconds) >= 360 && !id(stab_notified)) {
+                id(stab_notified) = true;
+                id(alice_say).execute("Стабилизация завершена, колонна работает стабильно.");
+              }
+            } else {
+              id(stab_stable_seconds) = 0;
+            }
+          }
+
+          // Выбор датчика (Пар при Куб < 91.5°C, Царга при Куб >= 92.5°C)
+          bool use_pipe = false;
+          if (!isnan(id(temp_kub).state)) {
+            if (id(det_last_pipe_sensor) < 0) use_pipe = (id(temp_kub).state >= 92.0f);
+            else if (id(temp_kub).state >= 92.5f) use_pipe = true;
+            else if (id(temp_kub).state < 91.5f) use_pipe = false;
+            else use_pipe = (id(det_last_pipe_sensor) == 1);
+          }
+          int new_src = use_pipe ? 1 : 0;
+          if (id(det_last_pipe_sensor) >= 0 && new_src != id(det_last_pipe_sensor)) {
+            id(det_hist_size) = 0;
+            id(det_hist_idx) = 0;
+            id(det_grace_until_ms) = now + 30000UL;
+          }
+          id(det_last_pipe_sensor) = new_src;
+
+          float t_active = use_pipe ? id(temp_tsarga_corr).state : id(temp_steam_corr).state;
+          float shelf_active = use_pipe ? id(tsarga_shelf_temp) : id(steam_shelf_temp);
+          if (isnan(t_active) || id(det_hist_temp).size() < 30) return;
+
+          // Запись в кольцевой буфер и расчёт линейной регрессии
+          int idx = id(det_hist_idx);
+          id(det_hist_temp)[idx] = t_active;
+          id(det_hist_ms)[idx] = now;
+          id(det_hist_idx) = (idx + 1) % 30;
+          if (id(det_hist_size) < 30) id(det_hist_size) += 1;
+
+          int n = id(det_hist_size);
+          if (n >= 5) {
+            int oldest = (id(det_hist_idx) - n + 30) % 30;
+            uint32_t base_t = id(det_hist_ms)[oldest];
+            float sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
+            for (int i = 0; i < n; i++) {
+              int k = (oldest + i) % 30;
+              float x = (float)(id(det_hist_ms)[k] - base_t) / 1000.0f;
+              float y = id(det_hist_temp)[k];
+              sumX += x; sumY += y; sumXY += x * y; sumX2 += x * x;
+            }
+            float denom = (n * sumX2 - sumX * sumX);
+            if (denom > 0.001f) id(det_trend_c_min) = ((n * sumXY - sumX * sumY) / denom) * 60.0f;
+          }
+
+          // Логика Старт-Стопа работает только на "4. Отбор тела"
+          if (st != "4. Отбор тела") return;
+          bool in_grace = (id(det_grace_until_ms) > 0 && (int32_t)(now - id(det_grace_until_ms)) < 0);
+          if (in_grace) return;
+
+          float delta_now = t_active - shelf_active;
+
+          // Автокоррекция полки в пределах BODY_TEMP_AUTOSET_MAX_RISE = 0.3°C
+          if (!id(selection_paused_by_delta) && !id(body_autoset_done) && delta_now > 0.12f && delta_now <= 0.30f && id(det_trend_c_min) < 0.08f) {
+            id(tsarga_shelf_temp) = id(temp_tsarga_corr).state;
+            id(steam_shelf_temp) = id(temp_steam_corr).state;
+            id(body_autoset_done) = true;
+            id(det_grace_until_ms) = now + 30000UL;
+            return;
+          }
+
+          if (n >= 15 && id(det_trend_c_min) > 0.10f) id(det_crit_confirm)++;
+          else id(det_crit_confirm) = 0;
+
+          bool need_pause = (delta_now > id(delta_setting).state) || (id(det_crit_confirm) >= 2);
+
+          if (need_pause && !id(selection_paused_by_delta)) {
+            id(selection_paused_by_delta) = true;
+            id(stepper_pump).set_target(0);
+            id(row_stop_pause_count)++;
+            // PROGRAM_ROW_STOP_PAUSE_LIMIT = 3 -> снижение скорости на 10%
+            if (id(row_stop_pause_count) >= 3) {
+              id(row_stop_pause_count) = 0;
+              id(correction_factor) *= 0.90f;
+              if (id(correction_factor) < 0.60f) id(correction_factor) = 0.60f;
+              id(alice_say).execute("Три стоп-паузы. Базовая скорость отбора снижена на 10 процентов.");
+            } else {
+              id(alice_say).execute("Залёт температуры! Насос отбора на паузе до стабилизации.");
+            }
+          } else if (id(selection_paused_by_delta)) {
+            // Возврат из паузы с гистерезисом PAUSE_RESUME_HYSTERESIS_DELTA (0.07°C)
+            if (delta_now <= (id(delta_setting).state - 0.07f) && id(det_trend_c_min) < 0.03f) {
+              id(selection_paused_by_delta) = false;
+              id(det_crit_confirm) = 0;
+              id(det_grace_until_ms) = now + 30000UL;
+              id(current_flow_rate) = id(body_speed_mlh).state * id(correction_factor);
+              id(script_update_pump).execute();
+              id(alice_say).execute("Температура вернулась на полку. Возобновляю отбор тела.");
+            }
+          }
+
+  # 3. Контроль отказа датчиков DS18B20
+  - interval: 5s
+    then:
+      - lambda: |-
+          if (id(saved_heating_state)) {
+            if (isnan(id(temp_kub).state) || isnan(id(temp_tsarga_raw).state) || isnan(id(temp_water).state) || isnan(id(temp_tsa).state)) {
+              id(sensor_err_count)++;
+              if (id(sensor_err_count) >= 3) {
+                id(sensor_err_count) = 0;
+                id(emergency_stop_script).execute("Потерян сигнал датчика температуры DS18B20!");
+              }
+            } else {
+              id(sensor_err_count) = 0;
+            }
+          }
+
+# Скрипты управления насосом, РМВ-К, аварией и Алисой
+script:
+  - id: script_update_pump
+    mode: restart
+    then:
+      - lambda: |-
+          float rate_ml_h = id(current_flow_rate);
+          if (rate_ml_h <= 0.0f) {
+            id(stepper_pump).set_target(0);
+            return;
+          }
+          float steps_per_sec = (rate_ml_h * id(steps_per_ml).state) / 3600.0f;
+          if (steps_per_sec < 1.0f) steps_per_sec = 1.0f;
+          id(stepper_pump).set_speed(steps_per_sec);
+          id(stepper_pump).set_target(10000000);
+
+  - id: script_rmvk_set_voltage
+    mode: restart
+    parameters:
+      volts: float
+    then:
+      - lambda: |-
+          int v = (int)volts;
+          if (v < 0) v = 0;
+          if (v > 220) v = 220;
+          char buf[16];
+          snprintf(buf, sizeof(buf), "AT+VS=%03d\r\n", v);
+          id(uart_rmvk).write_array(reinterpret_cast<const uint8_t*>(buf), strlen(buf));
+
+  - id: script_rmvk_off
+    mode: restart
+    then:
+      - lambda: |-
+          const char* cmd = "AT+VS=000\r\n";
+          id(uart_rmvk).write_array(reinterpret_cast<const uint8_t*>(cmd), strlen(cmd));
+
+  - id: select_stop_script
+    then:
+      - select.set:
+          id: samovar_stage
+          option: "7. СТОП"
+
+  - id: emergency_stop_script
+    parameters:
+      reason: string
+    then:
+      - globals.set:
+          id: saved_heating_state
+          value: 'false'
+      - binary_sensor.template.publish:
+          id: alarm_flag
+          state: ON
+      - text_sensor.template.publish:
+          id: process_status
+          state: !lambda 'return "АВАРИЯ: " + reason;'
+      - switch.turn_off: relay_razgon
+      - script.execute: script_rmvk_off
+      - lambda: |-
+          id(stepper_pump).set_target(0);
+          id(current_flow_rate) = 0.0f;
+      - delay: 100ms
+      - switch.turn_off: relay_emergency
+      - script.execute:
+          id: alice_say
+          msg: !lambda 'return "Внимание! Авария! " + reason + " Обесточиваю нагрев.";'
+
+  - id: alice_say
+    mode: queued
+    parameters:
+      msg: string
+    then:
+      - if:
+          condition:
+            switch.is_on: voice_notify_switch
+          then:
+            - homeassistant.action:
+                action: media_player.play_media
+                data:
+                  entity_id: media_player.yandex_station_m1043e0000rfdg
+                  media_content_id: !lambda 'return msg;'
+                  media_content_type: "text"
+            - homeassistant.action:
+                action: media_player.play_media
+                data:
+                  entity_id: media_player.yandex_station_r10m8y300d75zt
+                  media_content_id: !lambda 'return msg;'
+                  media_content_type: "text"
+
+# Многоуровневое меню на дисплее LCD2004 (I2C GPIO8/9)
+display:
+  - platform: lcd_pcf8574
+    id: my_lcd
+    i2c_id: bus_i2c
+    dimensions: 20x4
+    address: 0x27
+    update_interval: 350ms
+    lambda: |-
+      char mark = id(edit_mode) ? '>' : ' ';
+      if (id(menu_page) == 0) {
+        // Главный экран 1: Этап, Куб/Крепость, Царга/Пар, Вода/ТСА
+        it.printf(0, 0, "%-20s", id(samovar_stage).current_option().c_str());
+        it.printf(0, 1, "Kub:%4.1fC (%4.1f%%)  ", id(temp_kub).state, id(kub_abv).state);
+        it.printf(0, 2, "Ts:%5.2f Par:%5.2f ", id(temp_tsarga_corr).state, id(temp_steam_corr).state);
+        const char* st = id(alarm_flag).state ? "ALARM" : (id(selection_paused_by_delta) ? "PAUSA" : "OK   ");
+        it.printf(0, 3, "Voda:%4.1f TSA:%4.1f %s", id(temp_water).state, id(temp_tsa).state, st);
+      } else if (id(menu_page) == 1) {
+        // Главный экран 2: Отбор, РМВ-К, Струя, Прогноз времени
+        it.printf(0, 0, "Otbor:%4.0fml (%3.0f/h)", id(collected_stage_ml), id(current_flow_rate));
+        it.printf(0, 1, "Struya:%4.1f%% P:%4.0fV", id(steam_abv).state, id(rmvk_work_voltage).state);
+        it.printf(0, 2, "Voda:%4.1fl (%4.2fl/m)", id(water_total_liters).state, id(water_flow_sensor).state);
+        it.printf(0, 3, "Ostalos: %3.0f min    ", id(est_minutes_left).state);
+      } else {
+        // Экран настроек (Уровень редактирования)
+        it.print(0, 0, "=== NASTROYKI ====== ");
+        if (id(menu_page) == 2) {
+          it.printf(0, 1, "%cEtap:%-14s", mark, id(samovar_stage).current_option().c_str());
+          it.printf(0, 2, " U RMV-K: %.0f V     ", id(rmvk_work_voltage).state);
+        } else if (id(menu_page) == 3) {
+          it.printf(0, 1, "%cU RMV-K: %.0f V     ", mark, id(rmvk_work_voltage).state);
+          it.printf(0, 2, " Otbor: %.0f ml/h   ", id(body_speed_mlh).state);
+        } else if (id(menu_page) == 4) {
+          it.printf(0, 1, "%cOtbor: %.0f ml/h   ", mark, id(body_speed_mlh).state);
+          it.printf(0, 2, " T Stop: %.1f C    ", id(kub_stop_temp).state);
+        } else if (id(menu_page) == 5) {
+          it.printf(0, 1, "%cT Stop: %.1f C    ", mark, id(kub_stop_temp).state);
+          it.print(0, 2, " [Krutite -> Glavn] ");
+        }
+        it.print(0, 3, id(edit_mode) ? "KEY: Sohranit       " : "KEY: Izmenit        ");
+      }
