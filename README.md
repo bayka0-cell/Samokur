@@ -1,12 +1,18 @@
-# Board: ESP32-S3 DevKitC-1 (16R8)
-# Firmware: Wein Practic 37L (Samovar 7.02 Logic Port for ESPHome)
-# Hardware Pins:
-# - LCD2004 (I2C): SDA=GPIO8, SCL=GPIO9
-# - BME280 (I2C): SDA=GPIO8, SCL=GPIO9
-# - 5x DS18B20 (1-Wire): GPIO1 (Куб, Царга, Пар, Вода, ТСА)
-# - Flow YF-S201: GPIO19
-# - RMV-K via ADUM1201 (UART): TX=GPIO43, RX=GPIO44
-# - Stepper A4988: STEP=GPIO41, DIR=GPIO42
-# - Encoder EC11: S1=GPIO47, S2=GPIO21, KEY=GPIO38
-# - Buttons: Alarm=GPIO36, Razgon=GPIO37
-# - Relays: Razgon=GPIO16, Water=GPIO17, Emergency=GPIO18
+1. Board: ESP32-S3 DevKitC-1 (16R8)
+2. Firmware: Wein Practic 37L (Samovar 7.02 Logic Port for ESPHome)
+3. Hardware Pins:
+4. LCD2004 (I2C): SDA=GPIO8, SCL=GPIO9
+5. BME280 (I2C): SDA=GPIO8, SCL=GPIO9
+6. 5x DS18B20 (1-Wire): GPIO1 (Куб, Царга, Пар, Вода, ТСА)
+7. Flow YF-S201: GPIO19
+8. RMV-K via ADUM1201 (UART): TX=GPIO43, RX=GPIO44
+9. Stepper A4988: STEP=GPIO41, DIR=GPIO42
+10. Encoder EC11: S1=GPIO47, S2=GPIO21, KEY=GPIO38
+11. Buttons: Alarm=GPIO36, Razgon=GPIO37
+12. Relays: Razgon=GPIO16, Water=GPIO17, Emergency=GPIO18
+
+Аппаратная часть по вашим пинам: общая шина I2C (SDA: GPIO8, SCL: GPIO9) для дисплея LCD2004 и барометра BME280; шина 1-Wire (GPIO1) для 5 датчиков DS18B20 (Куб, Царга, Вода, ТСА + 5-й датчик Пара вверху колонны); датчик потока YF-S201 (GPIO19); управление РМВ-К по UART через ADUM1201 (TX: GPIO43, RX: GPIO44); шаговый насос A4988 (STEP: GPIO41, DIR: GPIO42); энкодер (S1: GPIO47, S2: GPIO21, KEY: GPIO38); кнопки «Авария» (GPIO36) и «Разгон» (GPIO37); реле разгонного ТЭНа (GPIO16), воды (GPIO17) и аварийного отключения (GPIO18).
+
+Алгоритмы Самовара v7.02: автоматический выход из разгона по температуре пара (39 °C), открытие воды при 77 °C в кубе, расчёт крепости в кубе и в струе с поправкой на давление от BME280, подсчёт отобранного объёма в мл с автопереходом от голов к телу, регрессионный детектор примесей (с переключением контроля с пара на царгу при 92 °C в кубе), «Старт-Стоп» со снижением скорости на 10% после 3 пауз подряд и удержание колонны «на себя» 30 минут после завершения программы.
+
+Два информационных экрана и меню на LCD2004: вращением энкодера можно переключаться между основным экраном температур, экраном прогноза/объёма отбора и меню настроек (смена этапа, напряжение РМВ-К, скорость отбора тела, температура стопа куба).
